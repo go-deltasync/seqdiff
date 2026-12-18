@@ -15,7 +15,10 @@ const maxPatienceDepth = 64
 // The script is valid but, unlike [Myers], not always minimal; Exact is
 // therefore false whenever an anchor was used. On long inputs with many
 // repeated elements anchoring avoids matching unrelated repeats, and the
-// work is O(N log N) plus the Myers cost of the gaps.
+// work is O(N log N) plus the Myers cost of the gaps. [Options.MaxD] is one
+// budget for the whole call: the script returned costs at most MaxD, and the
+// call succeeds whenever the pair's edit distance is at most MaxD (an anchored
+// script that overshoots falls back to [Myers]).
 func Patience[T any, K comparable](a, b []T, key func(T) K, o *Options) (Script, error) {
 	if err := checkLen(len(a), len(b)); err != nil {
 		return Script{}, err
@@ -32,6 +35,11 @@ func Patience[T any, K comparable](a, b []T, key func(T) K, o *Options) (Script,
 	p := &patience[K]{m: m}
 	p.rec(0, len(ka), 0, len(kb), 0)
 	if m.err != nil {
+		if p.anchored {
+			// The anchored script is not minimal, so it can overshoot MaxD
+			// although the pair's distance fits: only Myers can refuse it.
+			return Myers(ka, kb, m.eq, o)
+		}
 		return Script{}, m.err
 	}
 	return Script{Ops: m.ops, Cost: m.cost, Exact: !m.degraded && !p.anchored}, nil
@@ -66,7 +74,9 @@ func (p *patience[K]) rec(a0, a1, b0, b1, depth int) {
 	// An empty a-range needs no guard: it has no anchors and m.rec inserts.
 	// An empty b-range is short-cut because anchors would index all of a.
 	if b0 == b1 {
-		m.del(a0, a1)
+		if m.within(a1-a0) || m.over() {
+			m.del(a0, a1)
+		}
 		return
 	}
 	var anchors []occ

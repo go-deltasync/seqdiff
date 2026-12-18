@@ -88,9 +88,13 @@ func (m *myers[T]) rec(a0, a1, b0, b1 int) {
 	b1 -= suf
 	switch {
 	case a0 == a1:
-		m.ins(b0, b1)
+		if m.within(b1-b0) || m.over() {
+			m.ins(b0, b1)
+		}
 	case b0 == b1:
-		m.del(a0, a1)
+		if m.within(a1-a0) || m.over() {
+			m.del(a0, a1)
+		}
 	default:
 		x, y, u, v, ok := m.middle(a0, a1, b0, b1)
 		switch {
@@ -98,21 +102,34 @@ func (m *myers[T]) rec(a0, a1, b0, b1 int) {
 			m.rec(a0, x, b0, y)
 			m.equal(x, y, u-x)
 			m.rec(u, a1, v, b1)
-		case m.degrade:
-			m.degraded = true
+		case m.over():
 			m.del(a0, a1)
 			m.ins(b0, b1)
-		default:
-			m.err = ErrLimit
 		}
 	}
 	m.equal(a1, b1, suf)
 }
 
-// within reports whether a (sub)range of distance d respects MaxD. The rounds
-// cap alone rounds MaxD up to an even number; a sub-range's distance never
-// exceeds the whole pair's, so checking every middle snake is exact.
-func (m *myers[T]) within(d int) bool { return m.maxD == 0 || d <= m.maxD }
+// within reports whether a (sub)range of distance d still fits MaxD given the
+// cost already emitted. The rounds cap alone rounds MaxD up to an even
+// number; the emitted cost plus a sub-range's distance never exceeds the whole
+// pair's, so checking every range is exact. The budget is shared by every
+// range of one call ([Patience] gaps included).
+func (m *myers[T]) within(d int) bool {
+	return m.maxD == 0 || m.cost+int64(d) <= int64(m.maxD)
+}
+
+// over handles a range that does not fit MaxD. It reports whether the caller
+// should emit the range anyway (Degrade), after marking the script inexact;
+// otherwise it records ErrLimit.
+func (m *myers[T]) over() bool {
+	if m.degrade {
+		m.degraded = true
+		return true
+	}
+	m.err = ErrLimit
+	return false
+}
 
 // middle finds the middle snake (x,y)-(u,v) of an optimal path through
 // a[a0:a1] x b[b0:b1] (Myers 1986, section 4b). Coordinates returned are
