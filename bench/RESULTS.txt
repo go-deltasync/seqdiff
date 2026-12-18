@@ -1,0 +1,36 @@
+seqdiff benchmarks, 2026-12-18, offload-ccdps-4 (AMD EPYC 7702, one core, load 1.7),
+go test -bench . -benchmem -count 5, median of 5 (raw: results-raw.txt).
+Harness: bench/bench_test.go (own module; line sequences).
+Inputs: real = GOROOT/src/net/http/server.go (~4k lines, mutated 2% / 20% of lines by
+delete/replace/insert) and cmd/compile/internal/ssa/rewriteAMD64.go (~30k lines, 1%);
+random-4sym-5k = two unrelated 5000-line sequences over 4 distinct lines;
+unrelated-3k = 3000 and 3000 lines with nothing in common (D = N+M).
+GNU diff 3.x timed as a whole process (fork+read+diff+exit, ~1 ms of it start-up), output to
+/dev/null. "minimal" = diff --minimal, the like-for-like reference for Myers (our result is
+minimal). Ratio = seqdiff / GNU: below 1 we are faster, above 1 slower.
+
+case                      Myers ms  Patience  GNU dflt  GNU min  dmp(sergi)  gotextdiff  Myers/min  Myers/dflt
+real-server.go-2pct          0.621     1.583     1.406    1.454       2.004       7.392       0.43       0.44
+real-server.go-20pct         6.876     1.694     1.816    3.661       8.358      34.250       1.88       3.79
+real-rewriteAMD64-1pct      29.205    30.373    17.847   20.827      51.929     734.462       1.40       1.64
+random-4sym-5k             113.625   114.767    35.622   35.600      74.527     180.378       3.19       3.19
+unrelated-3k                74.183    75.748     1.697   22.151      43.774     159.530       3.35      43.7
+
+allocs/op and B/op (Go side; GNU is a child process, its columns are meaningless):
+case                      Myers allocs  Myers B/op   Patience allocs  Patience B/op
+real-server.go-2pct                 19      577688             2967        1590248
+real-server.go-20pct                19      577688             3818        1472144
+real-rewriteAMD64-1pct              32    17600664            23744       29828608
+random-4sym-5k                      20      766104               44        1148520
+unrelated-3k                        20      700568             3032        1004104
+
+dmp(sergi) = github.com/sergi/go-diff v1.4.5 DiffLinesToChars+DiffMain(checklines=false);
+gotextdiff = github.com/hexops/gotextdiff v1.0.3 myers.ComputeEdits. Both are importable Go
+diffs. Myers is 1.6x-25x faster than gotextdiff (and uses 30-300x less memory) on every case;
+it is 1.2x-3.2x faster than sergi on the three real-file cases but 1.5x-1.7x slower on
+random-4sym-5k and unrelated-3k.
+
+Slower than the reference (open defect, tracked in an issue): Myers vs GNU --minimal on
+real-server.go-20pct, real-rewriteAMD64-1pct, random-4sym-5k and unrelated-3k.
+Likely causes: GNU discards lines with no counterpart in the other file and compares integer
+ids, we call an eq func on strings; GNU's default mode also uses heuristics (not minimal).
