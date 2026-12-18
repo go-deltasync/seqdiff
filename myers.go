@@ -31,6 +31,51 @@ type myers[T any] struct {
 	err      error
 	ops      []Op
 	cost     int64
+	// ia and ib, when set (the keyed path), are the interned classes of a
+	// and b: two elements match when their classes are equal, and eq is
+	// not called.
+	ia, ib []int32
+}
+
+// same reports whether a[i] matches b[j].
+func (m *myers[T]) same(i, j int) bool {
+	if m.ia != nil {
+		return m.ia[i] == m.ib[j]
+	}
+	return m.eq(m.a[i], m.b[j])
+}
+
+// fsnake follows the diagonal forward from (a0+x, b0+y) while elements
+// match, within n and mm elements, and returns the new x.
+func (m *myers[T]) fsnake(a0, b0, x, y, n, mm int) int {
+	if ia, ib := m.ia, m.ib; ia != nil {
+		for x < n && y < mm && ia[a0+x] == ib[b0+y] {
+			x++
+			y++
+		}
+		return x
+	}
+	for x < n && y < mm && m.eq(m.a[a0+x], m.b[b0+y]) {
+		x++
+		y++
+	}
+	return x
+}
+
+// bsnake is fsnake read backward from a1 and b1.
+func (m *myers[T]) bsnake(a1, b1, x, y, n, mm int) int {
+	if ia, ib := m.ia, m.ib; ia != nil {
+		for x < n && y < mm && ia[a1-1-x] == ib[b1-1-y] {
+			x++
+			y++
+		}
+		return x
+	}
+	for x < n && y < mm && m.eq(m.a[a1-1-x], m.b[b1-1-y]) {
+		x++
+		y++
+	}
+	return x
 }
 
 func newMyers[T any](a, b []T, eq func(x, y T) bool, o *Options) *myers[T] {
@@ -74,14 +119,14 @@ func (m *myers[T]) ins(b0, b1 int) {
 // rec emits the script for a[a0:a1] against b[b0:b1].
 func (m *myers[T]) rec(a0, a1, b0, b1 int) {
 	pre := 0
-	for a0+pre < a1 && b0+pre < b1 && m.eq(m.a[a0+pre], m.b[b0+pre]) {
+	for a0+pre < a1 && b0+pre < b1 && m.same(a0+pre, b0+pre) {
 		pre++
 	}
 	m.equal(a0, b0, pre)
 	a0 += pre
 	b0 += pre
 	suf := 0
-	for a1-suf > a0 && b1-suf > b0 && m.eq(m.a[a1-1-suf], m.b[b1-1-suf]) {
+	for a1-suf > a0 && b1-suf > b0 && m.same(a1-1-suf, b1-1-suf) {
 		suf++
 	}
 	a1 -= suf
@@ -154,11 +199,8 @@ func (m *myers[T]) middle(a0, a1, b0, b1 int) (x, y, u, v int, ok bool) {
 				px = vf[off+k-1] + 1
 			}
 			py := px - k
-			cx, cy := px, py
-			for cx < n && cy < mm && m.eq(m.a[a0+cx], m.b[b0+cy]) {
-				cx++
-				cy++
-			}
+			cx := m.fsnake(a0, b0, px, py, n, mm)
+			cy := cx - k
 			vf[off+k] = cx
 			if odd && k >= delta-(d-1) && k <= delta+(d-1) && cx+vb[off+delta-k] >= n {
 				return a0 + px, b0 + py, a0 + cx, b0 + cy, m.within(2*d - 1)
@@ -172,11 +214,8 @@ func (m *myers[T]) middle(a0, a1, b0, b1 int) (x, y, u, v int, ok bool) {
 				px = vb[off+k-1] + 1
 			}
 			py := px - k
-			cx, cy := px, py
-			for cx < n && cy < mm && m.eq(m.a[a1-1-cx], m.b[b1-1-cy]) {
-				cx++
-				cy++
-			}
+			cx := m.bsnake(a1, b1, px, py, n, mm)
+			cy := cx - k
 			vb[off+k] = cx
 			if kf := delta - k; !odd && kf >= -d && kf <= d && cx+vf[off+kf] >= n {
 				return a1 - cx, b1 - cy, a1 - px, b1 - py, m.within(2 * d)
