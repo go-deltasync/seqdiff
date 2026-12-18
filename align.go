@@ -21,6 +21,9 @@ func Align[T any](a, b []T, c Costs[T], o *Options) (Script, error) {
 	if err := checkLen(len(a), len(b)); err != nil {
 		return Script{}, err
 	}
+	if len(a) > alignLimit || len(b) > alignLimit {
+		return Script{}, ErrTooLarge
+	}
 	if o != nil && o.MaxCells > 0 && (int64(len(a))+1)*(int64(len(b))+1) > o.MaxCells {
 		return Script{}, ErrLimit
 	}
@@ -95,7 +98,7 @@ func (al *aligner[T]) rec(a0, a1, b0, b1 int) {
 			al.cost += al.del[i]
 		}
 		return
-	case n == 1 || (n+1)*(m+1) <= 1<<12:
+	case n == 1 || smallTable(n, m):
 		al.table(a0, a1, b0, b1)
 		return
 	}
@@ -111,6 +114,10 @@ func (al *aligner[T]) rec(a0, a1, b0, b1 int) {
 	al.rec(a0, mid, b0, b0+bj)
 	al.rec(mid, a1, b0+bj, b1)
 }
+
+// smallTable reports whether (n+1)*(m+1) <= 4096, without the product, which
+// wraps a 32-bit int (n = m = 65535 gives 0): n+1 <= floor(4096/(m+1)).
+func smallTable(n, m int) bool { return n+1 <= 4096/(m+1) }
 
 // fwd sets f[j] to the cost of aligning a[a0:a1] with b[b0:b0+j].
 func (al *aligner[T]) fwd(a0, a1, b0, b1 int) {

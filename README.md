@@ -19,13 +19,16 @@ for _, op := range s.Ops { fmt.Println(op.Kind, op.A, op.B) }
 
 ## Bounds
 
-* `Options.MaxD` caps the edit distance explored by `Myers`/`Patience`. Past
-  the cap the call returns `ErrLimit`, or with `Options.Degrade` replaces the
-  unresolved range by delete-then-insert (valid, not minimal, `Exact == false`).
+* `Options.MaxD` is exact: a pair whose edit distance D is at most `MaxD`
+  succeeds, one with D > `MaxD` returns `ErrLimit`, or with `Options.Degrade`
+  replaces the unresolved range by delete-then-insert (valid, not minimal,
+  `Exact == false`). `MaxD == 0` means no cap.
 * `Options.MaxCells` caps the work of `Align` (`ErrLimit`).
-* Inputs of 2^31-1 elements or more give `ErrTooLarge`; costs outside
-  [0, 2^30] give `ErrCost`; totals are `int64`, so nothing wraps.
-* Memory is O(N+M) for all three; `Patience` recursion depth is capped at 64.
+* `len(a)+len(b)` above 2^31-8 gives `ErrTooLarge`; `Align` also refuses either
+  length above 2^30-8. Costs outside [0, 2^30] give `ErrCost`; totals are
+  `int64`, so nothing wraps. CI runs the suite with `GOARCH=386` to witness it.
+* Memory is O(N+M) (O(min(N+M, MaxD)) for `Myers` when `MaxD` is set);
+  `Patience` recursion depth is capped at 64.
 
 ## Verification
 
@@ -37,12 +40,22 @@ in `testdata/fuzz`. Statement coverage is 100 % and CI refuses less.
 
 ## Benchmarks
 
-Run `go test -bench . -benchmem` (100 000 elements, ~1 % edits). Timings
-against a reference diff tool are not yet recorded: the measuring machine was
-at 1-minute load above 40 when this was written (rule: never measure above
-~8). Reference tools: GNU diffutils `diff` and Go's `internal/diff` (not
-importable; `x/tools/internal/diff/lcs` likewise). Until the table is filled
-in, treat the performance claim as unmeasured.
+`bench/` is its own module (line diffs vs GNU diffutils `diff`, sergi/go-diff,
+hexops/gotextdiff; Go's `internal/diff` and `x/tools/internal/diff/lcs` are not
+importable). Measured 2026-12-18 on one core of an AMD EPYC 7702 at load 1.7,
+median of 5, milliseconds; full table, allocations and method in
+`bench/RESULTS.txt`.
+
+| case | Myers | Patience | GNU `--minimal` | Myers / GNU min |
+|---|---|---|---|---|
+| server.go 2 % edits | 0.62 | 1.58 | 1.45 | 0.43 |
+| server.go 20 % edits | 6.88 | 1.69 | 3.66 | 1.88 |
+| rewriteAMD64.go 1 % | 29.2 | 30.4 | 20.8 | 1.40 |
+| random 4 symbols, 5k | 113.6 | 114.8 | 35.6 | 3.19 |
+| unrelated 3k | 74.2 | 75.7 | 22.2 | 3.35 |
+
+`Myers` is slower than GNU `--minimal` on four of five cases: an open defect,
+tracked in issue #2. It is 1.6x-25x faster than gotextdiff.
 
 ## Why `go-deltasync`
 

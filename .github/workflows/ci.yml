@@ -36,6 +36,19 @@ jobs:
       - name: Fuzz smoke
         run: go test -run '^$' -fuzz FuzzMyers -fuzztime 20s .
 
+  # int is 32 bits here: witnesses the package's 32-bit overflow claims.
+  test386:
+    name: test (linux/386)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - run: GOARCH=386 go vet ./...
+      - run: GOARCH=386 go test ./...
+
   vulncheck:
     runs-on: ubuntu-latest
     steps:

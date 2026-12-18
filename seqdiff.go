@@ -20,9 +20,11 @@
 //
 // # Bounds
 //
-// Inputs whose combined length does not fit in 31 bits are refused with
-// [ErrTooLarge], on every platform, so index arithmetic cannot overflow
-// 32-bit ints. [Options.MaxD] caps the Myers search (worst case O(ND));
+// Inputs whose combined length exceeds 2^31-8 ([Align]: either length above
+// 2^30-8) are refused with [ErrTooLarge], on every platform, so index and
+// table-size arithmetic cannot overflow 32-bit ints; CI runs the tests with
+// GOARCH=386 to witness it. [Options.MaxD] caps the Myers search, exactly:
+// a script of cost above MaxD is never returned (worst case O(ND));
 // [Options.MaxCells] caps the work of [Align] (O(NM) time).
 package seqdiff
 
@@ -83,8 +85,9 @@ type Script struct {
 // Options bounds the work done. A nil *Options means no bound.
 type Options struct {
 	// MaxD caps the edit distance searched by the Myers engine (0 = no
-	// cap). The search visits at most about MaxD/2 diagonals per side per
-	// round, so time is O((N+M)*MaxD).
+	// cap): a pair whose distance D exceeds MaxD fails (or degrades), one
+	// with D <= MaxD succeeds. The search runs at most ceil(MaxD/2) rounds
+	// per side, so time is O((N+M)*MaxD).
 	MaxD int
 	// Degrade makes a search that exceeds MaxD return a valid but
 	// non-minimal script (the undecided range is deleted then inserted,
@@ -97,7 +100,8 @@ type Options struct {
 var (
 	// ErrLimit means a bound in [Options] was exceeded.
 	ErrLimit = errors.New("seqdiff: limit exceeded")
-	// ErrTooLarge means len(a)+len(b) is beyond 2^31-2.
+	// ErrTooLarge means len(a)+len(b) is beyond 2^31-8, or, for [Align],
+	// that either length is beyond 2^30-8.
 	ErrTooLarge = errors.New("seqdiff: input too large")
 	// ErrCost means a cost function returned a value outside [0, 2^30].
 	ErrCost = errors.New("seqdiff: cost out of range")
@@ -106,13 +110,22 @@ var (
 )
 
 const (
-	maxLen  = 1<<31 - 2
-	maxCost = 1 << 30
+	// maxLen keeps every index and every Myers table size (2*((N+M+1)/2+1)+3
+	// ints, at most 2^31-3) inside a 32-bit int.
+	maxLen = 1<<31 - 8
+	// maxAlign keeps Align's 2*(M+1) table of the n == 1 case inside a
+	// 32-bit int.
+	maxAlign = 1<<30 - 8
+	maxCost  = 1 << 30
 )
 
-// lenLimit is maxLen; a variable only so tests can lower it to a size they
-// can build (a mutated check then over-runs a tiny bound instead of hanging).
-var lenLimit = maxLen
+// lenLimit and alignLimit are maxLen and maxAlign; variables only so tests
+// can lower them to a size they can build (a mutated check then over-runs a
+// tiny bound instead of hanging).
+var (
+	lenLimit   = maxLen
+	alignLimit = maxAlign
+)
 
 func checkLen(a, b int) error {
 	// a > lenLimit-b rather than a+b > lenLimit: the sum can wrap on 32-bit.

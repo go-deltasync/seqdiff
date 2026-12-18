@@ -2,7 +2,9 @@ package seqdiff
 
 // Myers returns a minimal insert/delete script from a to b: the number of
 // Insert plus Delete ops is the smallest possible (len(a)+len(b)-2*LCS).
-// Memory is O(D) beyond the output; time is O((N+M)D), O(N+M+D^2) expected.
+// Memory is O(min(N+M, MaxD)) beyond the output (O(N+M) when MaxD is 0, the
+// two diagonal tables are sized for the worst case up front); time is
+// O((N+M)D), O(N+M+D^2) expected.
 //
 // eq reports whether elements x of a and y of b match.
 func Myers[T any](a, b []T, eq func(x, y T) bool, o *Options) (Script, error) {
@@ -23,6 +25,7 @@ type myers[T any] struct {
 	vf, vb   []int
 	off      int
 	dl       int // rounds cap per side
+	maxD     int // exact cap on the distance, 0 = none
 	degrade  bool
 	degraded bool
 	err      error
@@ -35,7 +38,9 @@ func newMyers[T any](a, b []T, eq func(x, y T) bool, o *Options) *myers[T] {
 	if o != nil {
 		m.degrade = o.Degrade
 		if o.MaxD > 0 {
-			if dl := (o.MaxD + 1) / 2; dl < m.dl {
+			m.maxD = o.MaxD
+			// ceil(MaxD/2) without MaxD+1, which wraps for MaxInt.
+			if dl := o.MaxD/2 + o.MaxD%2; dl < m.dl {
 				m.dl = dl
 			}
 		}
@@ -104,6 +109,11 @@ func (m *myers[T]) rec(a0, a1, b0, b1 int) {
 	m.equal(a1, b1, suf)
 }
 
+// within reports whether a (sub)range of distance d respects MaxD. The rounds
+// cap alone rounds MaxD up to an even number; a sub-range's distance never
+// exceeds the whole pair's, so checking every middle snake is exact.
+func (m *myers[T]) within(d int) bool { return m.maxD == 0 || d <= m.maxD }
+
 // middle finds the middle snake (x,y)-(u,v) of an optimal path through
 // a[a0:a1] x b[b0:b1] (Myers 1986, section 4b). Coordinates returned are
 // absolute. ok is false when the round cap is reached first.
@@ -134,7 +144,7 @@ func (m *myers[T]) middle(a0, a1, b0, b1 int) (x, y, u, v int, ok bool) {
 			}
 			vf[off+k] = cx
 			if odd && k >= delta-(d-1) && k <= delta+(d-1) && cx+vb[off+delta-k] >= n {
-				return a0 + px, b0 + py, a0 + cx, b0 + cy, true
+				return a0 + px, b0 + py, a0 + cx, b0 + cy, m.within(2*d - 1)
 			}
 		}
 		for k := -d; k <= d; k += 2 {
@@ -152,7 +162,7 @@ func (m *myers[T]) middle(a0, a1, b0, b1 int) (x, y, u, v int, ok bool) {
 			}
 			vb[off+k] = cx
 			if kf := delta - k; !odd && kf >= -d && kf <= d && cx+vf[off+kf] >= n {
-				return a1 - cx, b1 - cy, a1 - px, b1 - py, true
+				return a1 - cx, b1 - cy, a1 - px, b1 - py, m.within(2 * d)
 			}
 		}
 	}
