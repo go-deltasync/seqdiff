@@ -1,0 +1,4 @@
+github.com/agnivade/levenshtein v1.2.2 h1:fI8RgiztYX1Nn5pBHHqQ9EMCCklhrmXqPRIedFmx5M4=
+github.com/agnivade/levenshtein v1.2.2/go.mod h1:QVVI16kDrtSuwcpd0p1+xMC6Z/VfhtCyDIjcwga4/DU=
+github.com/go-simd/levenshtein v0.0.0-20261129174808-00cff2c0a6c8 h1:8run2vRFbiec/dtsNkK42U8yxDEgThx9uUjKjg0OHgM=
+github.com/go-simd/levenshtein v0.0.0-20261129174808-00cff2c0a6c8/go.mod h1:okEZkQ+Xx6P6DxjidgcidjzcekiOkPJguWO/CL/7TCg=

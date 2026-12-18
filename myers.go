@@ -1,0 +1,160 @@
+package seqdiff
+
+// Myers returns a minimal insert/delete script from a to b: the number of
+// Insert plus Delete ops is the smallest possible (len(a)+len(b)-2*LCS).
+// Memory is O(D) beyond the output; time is O((N+M)D), O(N+M+D^2) expected.
+//
+// eq reports whether elements x of a and y of b match.
+func Myers[T any](a, b []T, eq func(x, y T) bool, o *Options) (Script, error) {
+	if err := checkLen(len(a), len(b)); err != nil {
+		return Script{}, err
+	}
+	m := newMyers(a, b, eq, o)
+	m.rec(0, len(a), 0, len(b))
+	if m.err != nil {
+		return Script{}, m.err
+	}
+	return Script{Ops: m.ops, Cost: m.cost, Exact: !m.degraded}, nil
+}
+
+type myers[T any] struct {
+	a, b     []T
+	eq       func(x, y T) bool
+	vf, vb   []int
+	off      int
+	dl       int // rounds cap per side
+	degrade  bool
+	degraded bool
+	err      error
+	ops      []Op
+	cost     int64
+}
+
+func newMyers[T any](a, b []T, eq func(x, y T) bool, o *Options) *myers[T] {
+	m := &myers[T]{a: a, b: b, eq: eq, dl: (len(a)+len(b)+1)/2 + 1}
+	if o != nil {
+		m.degrade = o.Degrade
+		if o.MaxD > 0 {
+			if dl := (o.MaxD + 1) / 2; dl < m.dl {
+				m.dl = dl
+			}
+		}
+	}
+	m.off = m.dl + 1
+	m.vf = make([]int, 2*m.dl+3)
+	m.vb = make([]int, 2*m.dl+3)
+	return m
+}
+
+func (m *myers[T]) equal(a0, b0, n int) {
+	for i := 0; i < n; i++ {
+		m.ops = append(m.ops, Op{Equal, a0 + i, b0 + i})
+	}
+}
+
+func (m *myers[T]) del(a0, a1 int) {
+	for i := a0; i < a1; i++ {
+		m.ops = append(m.ops, Op{Delete, i, -1})
+	}
+	m.cost += int64(a1 - a0)
+}
+
+func (m *myers[T]) ins(b0, b1 int) {
+	for j := b0; j < b1; j++ {
+		m.ops = append(m.ops, Op{Insert, -1, j})
+	}
+	m.cost += int64(b1 - b0)
+}
+
+// rec emits the script for a[a0:a1] against b[b0:b1].
+func (m *myers[T]) rec(a0, a1, b0, b1 int) {
+	pre := 0
+	for a0+pre < a1 && b0+pre < b1 && m.eq(m.a[a0+pre], m.b[b0+pre]) {
+		pre++
+	}
+	m.equal(a0, b0, pre)
+	a0 += pre
+	b0 += pre
+	suf := 0
+	for a1-suf > a0 && b1-suf > b0 && m.eq(m.a[a1-1-suf], m.b[b1-1-suf]) {
+		suf++
+	}
+	a1 -= suf
+	b1 -= suf
+	switch {
+	case a0 == a1:
+		m.ins(b0, b1)
+	case b0 == b1:
+		m.del(a0, a1)
+	default:
+		x, y, u, v, ok := m.middle(a0, a1, b0, b1)
+		switch {
+		case ok:
+			m.rec(a0, x, b0, y)
+			m.equal(x, y, u-x)
+			m.rec(u, a1, v, b1)
+		case m.degrade:
+			m.degraded = true
+			m.del(a0, a1)
+			m.ins(b0, b1)
+		default:
+			m.err = ErrLimit
+		}
+	}
+	m.equal(a1, b1, suf)
+}
+
+// middle finds the middle snake (x,y)-(u,v) of an optimal path through
+// a[a0:a1] x b[b0:b1] (Myers 1986, section 4b). Coordinates returned are
+// absolute. ok is false when the round cap is reached first.
+func (m *myers[T]) middle(a0, a1, b0, b1 int) (x, y, u, v int, ok bool) {
+	n, mm := a1-a0, b1-b0
+	delta := n - mm
+	odd := delta&1 != 0
+	maxd := (n + mm + 1) / 2
+	if m.dl < maxd {
+		maxd = m.dl
+	}
+	vf, vb, off := m.vf, m.vb, m.off
+	vf[off+1] = 0
+	vb[off+1] = 0
+	for d := 0; d <= maxd; d++ {
+		for k := -d; k <= d; k += 2 {
+			var px int
+			if k == -d || (k != d && vf[off+k-1] < vf[off+k+1]) {
+				px = vf[off+k+1]
+			} else {
+				px = vf[off+k-1] + 1
+			}
+			py := px - k
+			cx, cy := px, py
+			for cx < n && cy < mm && m.eq(m.a[a0+cx], m.b[b0+cy]) {
+				cx++
+				cy++
+			}
+			vf[off+k] = cx
+			if odd && k >= delta-(d-1) && k <= delta+(d-1) && cx+vb[off+delta-k] >= n {
+				return a0 + px, b0 + py, a0 + cx, b0 + cy, true
+			}
+		}
+		for k := -d; k <= d; k += 2 {
+			var px int
+			if k == -d || (k != d && vb[off+k-1] < vb[off+k+1]) {
+				px = vb[off+k+1]
+			} else {
+				px = vb[off+k-1] + 1
+			}
+			py := px - k
+			cx, cy := px, py
+			for cx < n && cy < mm && m.eq(m.a[a1-1-cx], m.b[b1-1-cy]) {
+				cx++
+				cy++
+			}
+			vb[off+k] = cx
+			if kf := delta - k; !odd && kf >= -d && kf <= d && cx+vf[off+kf] >= n {
+				return a1 - cx, b1 - cy, a1 - px, b1 - py, true
+			}
+		}
+	}
+	return 0, 0, 0, 0, false
+}
