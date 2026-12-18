@@ -283,9 +283,16 @@ func TestPatienceInternals(t *testing.T) {
 		t.Errorf("work after error: %d ops, anchored=%v", len(p.m.ops), p.anchored)
 	}
 	// anchors: nil without unique pairs, the chain otherwise.
-	if got := ints([]int{1, 1, 2, 2}, []int{2, 2, 1, 1}).anchors(0, 4, 0, 4); got != nil {
-		t.Errorf("anchors = %v, want nil", got)
-	}
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("anchors without candidates panicked: %v", r)
+			}
+		}()
+		if got := ints([]int{1, 1, 2, 2}, []int{2, 2, 1, 1}).anchors(0, 4, 0, 4); got != nil {
+			t.Errorf("anchors = %v, want nil", got)
+		}
+	}()
 	if got := ints([]int{7, 1, 1}, []int{1, 1, 7}).anchors(0, 3, 0, 3); len(got) != 1 || got[0].ai != 0 || got[0].bj != 2 {
 		t.Errorf("anchors = %v", got)
 	}
