@@ -85,6 +85,22 @@ func oracleMaxD(t *testing.T, a, b []byte, d int) {
 			t.Fatal(err)
 		}
 		oracleCheck(t, "patience degrade", pd, a, b)
+		if d <= md {
+			// Degrade only ever replaces a search that hit MaxD: within the
+			// cap Myers returns the minimal script, exact, and Patience the
+			// very script it returns without Degrade, never above the cap.
+			if sd.Cost != int64(d) || !sd.Exact {
+				t.Fatalf("myers degrade %q %q D=%d MaxD=%d: cost %d exact %v", a, b, d, md, sd.Cost, sd.Exact)
+			}
+			p0, err := Patience(a, b, key, &Options{MaxD: md})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pd.Cost != p0.Cost || pd.Exact != p0.Exact || pd.Cost > int64(md) {
+				t.Fatalf("patience degrade %q %q D=%d MaxD=%d: cost %d exact %v, without Degrade %d %v",
+					a, b, d, md, pd.Cost, pd.Exact, p0.Cost, p0.Exact)
+			}
+		}
 	}
 }
 
@@ -173,6 +189,17 @@ func TestOracleMaxDRandomShort(t *testing.T) {
 	for it := 0; it < n; it++ {
 		a, b := randBytes(r, r.Intn(40), 1+r.Intn(6)), randBytes(r, r.Intn(40), 1+r.Intn(6))
 		oracleMaxD(t, a, b, len(a)+len(b)-2*oracleLCS(a, b))
+	}
+}
+
+// The review's repro: D=14 fits MaxD=14, but an anchored Degrade run used to
+// degrade later gaps and return cost 18.
+func TestPatienceDegradeWithinCap(t *testing.T) {
+	a, b := []byte("bdfaaacfa"), []byte("ebfffadecaaeebd")
+	oracleMaxD(t, a, b, 14)
+	s, err := Patience(a, b, func(x byte) byte { return x }, &Options{MaxD: 14, Degrade: true})
+	if err != nil || s.Cost != 14 {
+		t.Fatalf("cost %d err %v, want 14", s.Cost, err)
 	}
 }
 

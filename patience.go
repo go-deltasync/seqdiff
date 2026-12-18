@@ -34,12 +34,13 @@ func Patience[T any, K comparable](a, b []T, key func(T) K, o *Options) (Script,
 	m := newMyers(ka, kb, func(x, y K) bool { return x == y }, o)
 	p := &patience[K]{m: m}
 	p.rec(0, len(ka), 0, len(kb), 0)
+	if p.anchored && (m.err != nil || m.degraded) {
+		// The anchored script is not minimal, so it can overshoot MaxD (and
+		// degrade later gaps) although the pair's distance fits: only Myers,
+		// under the same budget, can decide.
+		return Myers(ka, kb, m.eq, o)
+	}
 	if m.err != nil {
-		if p.anchored {
-			// The anchored script is not minimal, so it can overshoot MaxD
-			// although the pair's distance fits: only Myers can refuse it.
-			return Myers(ka, kb, m.eq, o)
-		}
 		return Script{}, m.err
 	}
 	return Script{Ops: m.ops, Cost: m.cost, Exact: !m.degraded && !p.anchored}, nil
