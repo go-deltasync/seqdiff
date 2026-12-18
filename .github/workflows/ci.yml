@@ -30,7 +30,9 @@ jobs:
         run: test -z "$(gofmt -l .)"
       - name: Test (race, coverage must be 100%)
         shell: bash
-        run: go test -race -cover ./... | tee cover.txt && grep -q "coverage: 100.0% of statements" cover.txt
+        run: |
+          go test -race -cover ./... | tee cover.txt
+          grep -q "coverage: 100.0% of statements" cover.txt
       - name: Fuzz smoke
         run: go test -run '^$' -fuzz FuzzMyers -fuzztime 20s .
 
