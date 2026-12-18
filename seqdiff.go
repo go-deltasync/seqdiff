@@ -110,8 +110,13 @@ const (
 	maxCost = 1 << 30
 )
 
+// lenLimit is maxLen; a variable only so tests can lower it to a size they
+// can build (a mutated check then over-runs a tiny bound instead of hanging).
+var lenLimit = maxLen
+
 func checkLen(a, b int) error {
-	if a > maxLen || b > maxLen || a+b > maxLen {
+	// a > lenLimit-b rather than a+b > lenLimit: the sum can wrap on 32-bit.
+	if a > lenLimit || b > lenLimit || a > lenLimit-b {
 		return ErrTooLarge
 	}
 	return nil

@@ -178,19 +178,129 @@ func TestPatienceAnchors(t *testing.T) {
 	}
 }
 
-func TestHugeInputsRefused(t *testing.T) {
-	// Zero-size elements: a 2^31-element slice costs no memory.
-	z := make([]struct{}, maxLen)
-	one := []struct{}{{}}
-	eq := func(x, y struct{}) bool { return true }
-	if _, err := Myers(z, one, eq, nil); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("Myers: %v", err)
+func TestCheckLenRealLimit(t *testing.T) {
+	for _, c := range []struct {
+		a, b int
+		bad  bool
+	}{
+		{maxLen, 0, false}, {0, maxLen, false}, {maxLen + 1, 0, true},
+		{0, maxLen + 1, true}, {maxLen, 1, true}, {1, maxLen, true},
+		{maxLen, maxLen, true},
+	} {
+		if err := checkLen(c.a, c.b); (err != nil) != c.bad {
+			t.Errorf("checkLen(%d,%d) = %v", c.a, c.b, err)
+		}
 	}
-	if _, err := Patience(z, one, func(struct{}) int { return 0 }, nil); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("Patience: %v", err)
+}
+
+// lowerLimit makes the length limit small enough to exceed in a test.
+func lowerLimit(t *testing.T, n int) {
+	old := lenLimit
+	lenLimit = n
+	t.Cleanup(func() { lenLimit = old })
+}
+
+func TestTooLargeEntryPoints(t *testing.T) {
+	lowerLimit(t, 10)
+	mk := func(n int) []int { return make([]int, n) }
+	eq := func(x, y int) bool { return x == y }
+	key := func(x int) int { return x }
+	for _, c := range []struct {
+		a, b int
+		bad  bool
+	}{{11, 0, true}, {0, 11, true}, {6, 6, true}, {10, 0, false}, {5, 5, false}} {
+		a, b := mk(c.a), mk(c.b)
+		_, e1 := Myers(a, b, eq, nil)
+		_, e2 := Patience(a, b, key, nil)
+		_, e3 := Align(a, b, Costs[int]{Sub: func(x, y int) int { return 0 }}, nil)
+		for name, err := range map[string]error{"Myers": e1, "Patience": e2, "Align": e3} {
+			if errors.Is(err, ErrTooLarge) != c.bad {
+				t.Errorf("%s(%d,%d) = %v, refusal want %v", name, c.a, c.b, err, c.bad)
+			}
+		}
 	}
-	if _, err := Align(z, one, Costs[struct{}]{}, nil); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("Align: %v", err)
+}
+
+func TestVerifyBounds(t *testing.T) {
+	one, none := []int{1}, []int{}
+	for _, c := range []struct {
+		name string
+		ops  []Op
+		a, b []int
+		bad  bool
+	}{
+		{"equal past a", []Op{{Equal, 0, 0}}, none, one, true},
+		{"equal past b", []Op{{Equal, 0, 0}}, one, none, true},
+		{"substitute past a", []Op{{Substitute, 0, 0}}, none, one, true},
+		{"delete past a", []Op{{Delete, 0, -1}}, none, none, true},
+		{"insert past b", []Op{{Insert, -1, 0}}, none, none, true},
+		{"insert into empty a", []Op{{Insert, -1, 0}}, none, one, false},
+		{"delete to empty b", []Op{{Delete, 0, -1}}, one, none, false},
+		{"delete wrong a", []Op{{Delete, 1, -1}, {Delete, 1, -1}}, []int{1, 2}, none, true},
+		{"delete wrong b", []Op{{Delete, 0, 0}}, one, none, true},
+		{"insert wrong a", []Op{{Insert, 0, 0}}, none, one, true},
+		{"insert wrong b", []Op{{Insert, -1, 1}, {Insert, -1, 1}}, none, []int{1, 2}, true},
+	} {
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("%s: panic %v", c.name, r)
+				}
+			}()
+			err := Verify(c.ops, c.a, c.b, func(x, y int) bool { return x == y })
+			if (err != nil) != c.bad || (err != nil && !errors.Is(err, ErrInvalid)) {
+				t.Errorf("%s: err = %v, want invalid=%v", c.name, err, c.bad)
+			}
+		}()
+	}
+}
+
+// After a negative cost the aligner stops calling Sub: exactly one pass of
+// the table (3x3) or of the first Hirschberg split (n*m) and nothing more.
+func TestAlignStopsAfterBadCost(t *testing.T) {
+	for _, n := range []int{3, 100} {
+		calls := 0
+		a, b := make([]int, n), make([]int, n)
+		_, err := Align(a, b, Costs[int]{Sub: func(x, y int) int { calls++; return -1 }}, nil)
+		if !errors.Is(err, ErrCost) {
+			t.Fatalf("n=%d: err = %v", n, err)
+		}
+		if calls != n*n {
+			t.Errorf("n=%d: Sub called %d times, want %d", n, calls, n*n)
+		}
+	}
+}
+
+func TestPatienceInternals(t *testing.T) {
+	ints := func(a, b []int) *patience[int] {
+		return &patience[int]{m: newMyers(a, b, func(x, y int) bool { return x == y }, nil)}
+	}
+	// A recorded error stops all work.
+	p := ints([]int{1, 2, 3}, []int{4, 5, 6})
+	p.m.err = ErrLimit
+	p.rec(0, 3, 0, 3, 0)
+	if len(p.m.ops) != 0 || p.anchored {
+		t.Errorf("work after error: %d ops, anchored=%v", len(p.m.ops), p.anchored)
+	}
+	// anchors: nil without unique pairs, the chain otherwise.
+	if got := ints([]int{1, 1, 2, 2}, []int{2, 2, 1, 1}).anchors(0, 4, 0, 4); got != nil {
+		t.Errorf("anchors = %v, want nil", got)
+	}
+	if got := ints([]int{7, 1, 1}, []int{1, 1, 7}).anchors(0, 3, 0, 3); len(got) != 1 || got[0].ai != 0 || got[0].bj != 2 {
+		t.Errorf("anchors = %v", got)
+	}
+	// An empty b-range is a plain delete: no allocation once ops has room.
+	a := []int{1, 2, 3, 4, 5, 6, 7, 8}
+	p = ints(a, nil)
+	p.m.ops = make([]Op, 0, 8)
+	if n := testing.AllocsPerRun(20, func() {
+		p.m.ops = p.m.ops[:0]
+		p.rec(0, len(a), 0, 0, 0)
+	}); n != 0 {
+		t.Errorf("empty b-range allocated %v times", n)
+	}
+	if len(p.m.ops) != 8 || p.m.ops[7] != (Op{Delete, 7, -1}) {
+		t.Errorf("ops = %v", p.m.ops)
 	}
 }
 

@@ -63,10 +63,8 @@ func (p *patience[K]) rec(a0, a1, b0, b1, depth int) {
 	a1 -= suf
 	b1 -= suf
 	defer m.equal(a1, b1, suf)
-	if a0 == a1 {
-		m.ins(b0, b1)
-		return
-	}
+	// An empty a-range needs no guard: it has no anchors and m.rec inserts.
+	// An empty b-range is short-cut because anchors would index all of a.
 	if b0 == b1 {
 		m.del(a0, a1)
 		return
