@@ -5,6 +5,12 @@ Edit scripts for any sequence, in pure Go (generic, Go 1.27). Where
 `Equal`, `Insert`, `Delete` and `Substitute` operations with indices into both
 inputs.
 
+```bash
+go get github.com/go-deltasync/seqdiff@v0.1.0
+```
+
+Documentation: <https://go-deltasync.github.io/docs/latest/seqdiff/>.
+
 ```go
 s, err := seqdiff.Myers(a, b, func(x, y Glyph) bool { return x.Near(y, 0.01) }, nil)
 for _, op := range s.Ops { fmt.Println(op.Kind, op.A, op.B) }
