@@ -149,6 +149,19 @@ func BenchmarkSeqdiffMyers(b *testing.B) {
 	}
 }
 
+func BenchmarkSeqdiffMyersKeyed(b *testing.B) {
+	for _, c := range cases(b) {
+		b.Run(c.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				if _, err := seqdiff.MyersKeyed(c.a, c.b, key, nil); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkSeqdiffPatience(b *testing.B) {
 	for _, c := range cases(b) {
 		b.Run(c.name, func(b *testing.B) {
