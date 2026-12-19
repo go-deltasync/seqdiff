@@ -6,7 +6,7 @@ Edit scripts for any sequence, in pure Go (generic, Go 1.27). Where
 inputs.
 
 ```bash
-go get github.com/go-deltasync/seqdiff@v0.1.0
+go get github.com/go-deltasync/seqdiff@latest
 ```
 
 Documentation: <https://go-deltasync.github.io/docs/latest/seqdiff/>.
@@ -49,8 +49,9 @@ in `testdata/fuzz`. Statement coverage is 100 % and CI refuses less.
 
 `bench/` is its own module (line diffs vs GNU diffutils `diff`, sergi/go-diff,
 hexops/gotextdiff; Go's `internal/diff` and `x/tools/internal/diff/lcs` are not
-importable). Measured 2026-12-18 on one core of an AMD EPYC 7702 at load 1.7,
-median of 5, milliseconds; full table, allocations and method in
+importable). Measured 2026-12-18 on one core of an AMD EPYC 7702, milliseconds:
+Patience and GNU from a 5-round run at load 1.7; Myers and MyersKeyed from a
+3-round run in the same session at load 2.7 (medians); full table, allocations and method in
 `bench/RESULTS.txt`.
 
 | case | Myers | MyersKeyed | Patience | GNU `--minimal` | Myers / GNU min | MyersKeyed / GNU min |
@@ -72,7 +73,7 @@ random 4 symbols 2.35x): an open defect, tracked in issue #2. GNU applies no
 discard and no heuristic under `--minimal` (`src/analyze.c:235`,
 `lib/diffseq.h:283`, diffutils 3.10), so the gap is a constant factor of the
 same exact algorithm, not a minimality trade. `Myers` and `MyersKeyed` are
-1.6x-25x faster than gotextdiff.
+faster than gotextdiff (`Myers` 1.5x-25x, `MyersKeyed` 2.2x-170x).
 
 ## Why `go-deltasync`
 
