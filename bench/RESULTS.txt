@@ -34,3 +34,17 @@ Slower than the reference (open defect, tracked in an issue): Myers vs GNU --min
 real-server.go-20pct, real-rewriteAMD64-1pct, random-4sym-5k and unrelated-3k.
 Likely causes: GNU discards lines with no counterpart in the other file and compares integer
 ids, we call an eq func on strings; GNU's default mode also uses heuristics (not minimal).
+
+MyersKeyed (seqdiff PR 4), 2026-12-18, same host, one core, load 2.7, median of 3-5 (the Myers
+column is re-measured in the same session; GNU from the 5-round run of that session):
+case                      Myers ms  MyersKeyed  GNU min  Myers/min  Keyed/min  Keyed allocs
+real-server.go-2pct          0.576       1.180    1.454       0.40       0.81            63
+real-server.go-20pct         7.947       1.345    3.630       2.19       0.37            63
+real-rewriteAMD64-1pct      29.360      23.630   21.320       1.38       1.11           199
+random-4sym-5k             117.370      83.050   35.400       3.32       2.35            26
+unrelated-3k                74.183       0.935   22.300       3.33       0.04            67
+Still above 1: rewriteAMD64 (1.11) and random-4sym-5k (2.35). GNU applies no discard and no
+heuristic under --minimal (diffutils 3.10 src/analyze.c:235 `if (minimal || discards[i] == 0)`,
+lib/diffseq.h:283 `if (find_minimal) continue;` before the big-snake and too_expensive
+heuristics), and default mode and --minimal take the same time on random-4sym-5k (35.5 vs 35.3
+ms): the remaining gap is the constant factor of the same exact algorithm, not a heuristic.
